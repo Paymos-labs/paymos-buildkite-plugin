@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    name: ShellCheck & Hook Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify hooks/command is executable, uses LF line endings, and has valid Bash syntax
+        run: |
+          if [[ ! -x hooks/command ]]; then
+            echo "hooks/command must have executable permission (mode 0755)" >&2
+            exit 1
+          fi
+          if grep -q $'\r' hooks/command; then
+            echo "hooks/command must use LF line endings only" >&2
+            exit 1
+          fi
+          bash -n hooks/command
+
+      - name: Run ShellCheck
+        run: shellcheck -S style hooks/command
+
+  plugin-lint:
+    name: Buildkite Plugin Linter & Schema Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run official buildkite/plugin-linter
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/plugin:ro" \
+            buildkite/plugin-linter \
+            --id Paymos-labs/paymos \
+            --path /plugin \
+            --readme README.md
+
+      - name: Validate plugin.yml and README examples with Python jsonschema
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python3 -m pip install --upgrade pip pyyaml jsonschema pytest
+          python3 -m pytest -v tests/test_paymos_buildkite.py -k "plugin_yml or readme"
+
+  test:
+    name: Python ${{ matrix.python-version }} Tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+          - "3.10"
+          - "3.11"
+          - "3.12"
+          - "3.13"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install test dependencies
+        run: python3 -m pip install --upgrade pip pytest pyyaml jsonschema
+
+      - name: Run pytest test suite
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -m pytest -v tests/test_paymos_buildkite.py

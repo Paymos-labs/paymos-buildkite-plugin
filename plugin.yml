@@ -1,0 +1,229 @@
+name: Paymos
+description: Run Paymos Sandbox checkout smoke tests, offline webhook HMAC-SHA256 verification, and API health checks in Buildkite pipelines.
+author: https://github.com/Paymos-labs
+requirements:
+  - python3
+configuration:
+  properties:
+    action:
+      type: string
+      enum:
+        - verify-webhook
+        - check-time
+        - sandbox-smoke
+      description: >-
+        Action to run: verify-webhook (offline HMAC-SHA256 verification),
+        check-time (GET /v1/time clock-skew check), or sandbox-smoke
+        (Sandbox-only pk_test_*/sk_test_* invoice smoke test).
+    api-base-url:
+      type: string
+      default: https://api.paymos.io
+      description: >-
+        Paymos Merchant API origin. Must use HTTPS (https://api.paymos.io serves
+        both Sandbox and Production). Plain HTTP is permitted only for loopback
+        mock servers when allow-insecure-localhost is true.
+    allow-insecure-localhost:
+      type: boolean
+      default: false
+      description: >-
+        Allow plain http://127.0.0.1, http://localhost, or http://[::1] in
+        api-base-url strictly for local CI mock servers. Never allowed with
+        live keys.
+    timeout-seconds:
+      type: integer
+      minimum: 1
+      maximum: 120
+      default: 15
+      description: Per-operation HTTP socket timeout in seconds (1-120).
+    annotate:
+      type: boolean
+      default: false
+      description: >-
+        Create a scrubbed Buildkite Markdown annotation when buildkite-agent is
+        available on PATH.
+    annotation-context:
+      type: string
+      default: paymos-ci
+      description: >-
+        Buildkite annotation context identifier (1-64 ASCII letters, digits,
+        '.', '_', or '-').
+    json-output:
+      type: boolean
+      default: false
+      description: Emit a scrubbed machine-readable JSON summary to stdout.
+    payload-file:
+      type: string
+      description: >-
+        Path to the raw webhook payload file for verify-webhook. Exact file
+        bytes are verified without re-serialization.
+    signature-header:
+      type: string
+      description: >-
+        Literal X-Webhook-Signature header (t=<unix>,v1=<64-lowercase-hex>) for
+        verify-webhook. Prefer signature-header-env for dynamic values.
+    signature-header-env:
+      type: string
+      description: >-
+        Environment variable name holding the X-Webhook-Signature header value
+        for verify-webhook.
+    webhook-secret-env:
+      type: string
+      default: PAYMOS_WEBHOOK_SECRET
+      description: >-
+        Environment variable name holding the Paymos webhook signing secret
+        (whsec_*) or comma-separated secrets for 24-hour rotation. Plaintext
+        secrets are never accepted in pipeline.yml.
+    webhook-secret-previous-env:
+      type: string
+      description: >-
+        Optional environment variable name holding the previous Paymos webhook
+        signing secret during secret rotation.
+    tolerance-seconds:
+      type: integer
+      minimum: 0
+      maximum: 86400
+      default: 300
+      description: >-
+        Maximum allowed absolute webhook timestamp skew in seconds (0-86400,
+        default 300).
+    ignore-timestamp:
+      type: boolean
+      default: false
+      description: >-
+        Skip replay-window timestamp age verification only when testing static
+        committed fixture payloads (default false).
+    max-body-bytes:
+      type: integer
+      minimum: 1
+      maximum: 10485760
+      default: 1048576
+      description: >-
+        Maximum webhook payload file size in bytes (1 to 10485760, default
+        1048576 = 1 MiB).
+    expected-event-type:
+      type: string
+      enum:
+        - invoice.awaiting_payment
+        - invoice.confirming
+        - invoice.underpaid_waiting
+        - invoice.paid
+        - invoice.paid_over
+        - invoice.underpaid
+        - invoice.expired
+        - invoice.cancelled
+        - invoice.paid_late
+        - withdrawal.created
+        - withdrawal.processing
+        - withdrawal.completed
+        - withdrawal.failed
+        - withdrawal.cancelled
+        - withdrawal.completion_rewound
+        - payment_channel.deposit.confirming
+        - payment_channel.deposit.reorged
+        - payment_channel.deposit.confirmed
+      description: >-
+        Optional assertion that the verified webhook payload event_type matches
+        this canonical Paymos event type.
+    require-canonical-event-type:
+      type: boolean
+      default: true
+      description: >-
+        Require event_type to be one of the 18 canonical Paymos webhook event
+        types (default true).
+    max-clock-skew-seconds:
+      type: integer
+      minimum: 0
+      maximum: 3600
+      default: 60
+      description: >-
+        Maximum tolerated absolute clock skew in seconds between the Buildkite
+        agent and GET /v1/time (0-3600, default 60).
+    api-key-env:
+      type: string
+      default: PAYMOS_API_KEY
+      description: >-
+        Environment variable name holding a Paymos Sandbox Payment API key
+        (pk_test_*). Production keys (pk_live_*) and Payout keys (rk_*) are
+        strictly refused.
+    api-secret-env:
+      type: string
+      default: PAYMOS_API_SECRET
+      description: >-
+        Environment variable name holding the matching Paymos Sandbox API
+        secret (sk_test_*). Production secrets (sk_live_*) are strictly refused.
+    project-id:
+      type: string
+      description: >-
+        Paymos Sandbox project identifier (prj_*). May alternatively be
+        supplied through project-id-env.
+    project-id-env:
+      type: string
+      default: PAYMOS_PROJECT_ID
+      description: >-
+        Environment variable name holding the Paymos Sandbox project identifier
+        (prj_*) when project-id is omitted.
+    amount:
+      type: string
+      default: "10.00"
+      description: Positive decimal string invoice amount (for example "10.00").
+    currency:
+      type: string
+      default: USD
+      description: >-
+        Invoice pricing currency: any of the 45 supported ISO-4217 fiat
+        currencies or 5 accepted crypto assets (USDT, USDC, USD1, DAI, XAUT).
+    token:
+      type: string
+      enum:
+        - USDT
+        - USDC
+        - USD1
+        - DAI
+        - XAUT
+      description: >-
+        Settlement crypto asset used when confirming payment before Sandbox
+        simulation (defaults to currency when crypto, otherwise USDT).
+    network:
+      type: string
+      enum:
+        - TRC20
+        - ERC20
+        - BEP20
+        - POLYGON
+        - ARBITRUM
+        - OPTIMISM
+        - BASE
+        - TON
+        - AVAX
+        - SOL
+        - NEAR
+        - SUI
+        - PLASMA
+      description: >-
+        Deposit network code (one of the 13 Paymos mainnet deposit networks;
+        Tron is TRC20). Defaults to TRC20 for USDT and ERC20 for other accepted
+        assets (USDC, USD1, DAI, XAUT) when confirming payment for simulation.
+    external-order-id:
+      type: string
+      description: >-
+        Optional external_order_id for the Sandbox invoice (must not start with
+        reserved prefix wgt_). Auto-generated per Buildkite job when omitted.
+    simulate-payment:
+      type: boolean
+      default: false
+      description: >-
+        Confirm payment (if awaiting_client) and invoke POST
+        /v1/sandbox/invoices/{id}/simulate-payment to verify the full Sandbox
+        invoice lifecycle.
+    simulate-stage:
+      type: string
+      enum:
+        - paid
+        - overpaid
+        - underpay
+        - cancel
+      default: paid
+      description: Sandbox payment simulation stage when simulate-payment is true.
+  required:
+    - action
+  additionalProperties: false

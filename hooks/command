@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Buildkite agents source hooks inside posixShellWrapper; run inside a subshell
+# so set -euo pipefail, exit, and exec never terminate the parent shell wrapper.
+(
+  set -euo pipefail
+
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+  PLUGIN_DIR="$(cd "${SCRIPT_DIR}/.." && pwd -P)"
+  RUNNER="${PLUGIN_DIR}/lib/paymos_buildkite.py"
+
+  if [[ ! -f "${RUNNER}" ]]; then
+    printf 'Paymos Buildkite plugin error: runner script not found.\n' >&2
+    exit 1
+  fi
+
+  PYTHON_CMD=""
+  if command -v python3 >/dev/null 2>&1 && python3 -IB -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)' >/dev/null 2>&1; then
+    PYTHON_CMD="python3"
+  elif command -v python >/dev/null 2>&1 && python -IB -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)' >/dev/null 2>&1; then
+    PYTHON_CMD="python"
+  else
+    printf 'Paymos Buildkite plugin error: Python 3.8+ is required on PATH.\n' >&2
+    exit 1
+  fi
+
+  # -I isolates sys.path from CWD/PYTHONPATH/PYTHONSTARTUP; -B avoids writing .pyc
+  # inside read-only Buildkite plugin checkouts. Secrets flow solely through env vars.
+  exec "${PYTHON_CMD}" -IB "${RUNNER}" ${1+"$@"}
+)
